@@ -1,4 +1,6 @@
 .PHONY: build dev test run release dmg dmg-dev version-major version-minor version-patch version-nightly
+NIGHTLY_BUMP ?= patch
+
 build:
 	APP_VARIANT=dev zsh scripts/build.sh
 test:
@@ -11,7 +13,7 @@ release:
 version-major version-minor version-patch:
 	@python3 scripts/release_version.py tag $(@:version-%=%)
 version-nightly:
-	gh workflow run release.yml --ref main -f channel=nightly
+	gh workflow run release.yml --ref main -f channel=nightly -f nightly_bump="$(NIGHTLY_BUMP)"
 dmg:
 	DMG_ONLY=1 zsh scripts/release.sh
 dev: build

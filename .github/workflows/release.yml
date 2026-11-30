@@ -12,6 +12,11 @@ on:
         type: choice
         options: [dmg, nightly]
         default: dmg
+      nightly_bump:
+        description: 'Version increment for a Nightly release'
+        type: choice
+        options: [patch, minor]
+        default: patch
       version:
         description: 'Test DMG version (Nightly computes its own version)'
         required: true
@@ -50,6 +55,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOTARIZE_ENABLED: ${{ vars.RELEASE_NOTARIZE || vars.RELEASE_PUBLISH_ENABLED }}
           REQUESTED_CHANNEL: ${{ inputs.channel }}
+          NIGHTLY_BUMP: ${{ inputs.nightly_bump || 'patch' }}
           DMG_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
@@ -59,7 +65,7 @@ jobs:
             [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Nightly publishing requires main'; exit 1; }
             publish=1
             started="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)"
-            args=()
+            args=(--bump "$NIGHTLY_BUMP")
             if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then args+=(--require-new-commit); fi
             tag="$(python3 scripts/release_version.py nightly "$GITHUB_RUN_NUMBER" "${started%%T*}" "${args[@]}")"
             if [[ -z "$tag" ]]; then

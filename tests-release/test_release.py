@@ -206,6 +206,12 @@ class NightlyVersionTests(unittest.TestCase):
         version = release_version.nightly_tag(tags, [], "0.1.0", day, 24, True)
         self.assertEqual(version, "0.10.10-nightly.20261127.24")
 
+    def test_manual_nightly_can_use_the_next_minor_version(self):
+        day = date(2026, 11, 27)
+        tags = ["0.10.9", "0.11.0-nightly.20261126.23"]
+        version = release_version.nightly_tag(tags, [], "0.1.0", day, 24, False, bump="minor")
+        self.assertEqual(version, "0.11.0-nightly.20261127.24")
+
     def test_scheduled_runs_skip_existing_builds_and_reruns_reuse_the_release_tag(self):
         previous = "0.10.10-nightly.20261126.23"
         day = date(2026, 11, 27)

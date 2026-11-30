@@ -147,11 +147,12 @@ APP_VERSION=0.2.0 make dmg
 | `make version-major` | `1.0.0` を作成 |
 | `make version-minor` | `0.3.0` を作成 |
 | `make version-patch` | `0.2.2` を作成 |
-| `make version-nightly` | GitHub Actionsに `main` のNightly作成を依頼 |
+| `make version-nightly` | GitHub Actionsに `main` の `0.2.2` Nightly作成を依頼 |
+| `make version-nightly NIGHTLY_BUMP=minor` | GitHub Actionsに `main` の `0.3.0` Nightly作成を依頼 |
 
 安定版の公開は、新しいバージョンタグを確認済みのコミットに作成してpushすると始まります。タグ名だけ確認するには `python3 scripts/release_version.py tag patch --dry-run` を使用します。公開済みのファイルを差し替える必要がある場合は、新しいバージョンを使用してください。
 
-Nightlyのタグは `<次のパッチ版>-nightly.<UTC日付>.<実行番号>` です。手動では `make version-nightly` または **Release DMG → Run workflow** の `channel=nightly` を使います。Repository variable `NIGHTLY_PUBLISH_ENABLED=true` を設定すると、毎日19:37 UTCに `main` を確認し、対象コミットのNightlyがまだなければ公開します。
+Nightlyのタグは `<次のバージョン>-nightly.<UTC日付>.<実行番号>` です。手動では上記のコマンド、または **Release DMG → Run workflow** で `channel=nightly` と `nightly_bump=patch` もしくは `minor` を選びます。Repository variable `NIGHTLY_PUBLISH_ENABLED=true` を設定すると、毎日19:37 UTCに `main` を確認し、対象コミットのNightlyがまだなければ次のパッチ版のNightlyを公開します。
 
 公開途中で失敗した場合は、Actionsの「Re-run jobs」で再開できます。公開前のドラフトにDMG、ZIP、チェックサムがそろってから公開します。
 

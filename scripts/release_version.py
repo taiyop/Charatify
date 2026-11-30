@@ -10,6 +10,7 @@ from pathlib import Path
 STABLE_TAG = re.compile(r"v?([0-9]+\.[0-9]+\.[0-9]+)")
 NIGHTLY_VERSION = re.compile(r"([0-9]+\.[0-9]+\.[0-9]+)-nightly\.([0-9]{8})\.([1-9][0-9]*)")
 STABLE_BUMPS = ("major", "minor", "patch")
+NIGHTLY_BUMPS = ("patch", "minor")
 
 
 def version_tuple(version):
@@ -43,7 +44,7 @@ def next_stable_version(tags, fallback, bump):
     }[bump]
 
 
-def nightly_tag(tags, head_tags, fallback, build_date, run_number, require_new_commit):
+def nightly_tag(tags, head_tags, fallback, build_date, run_number, require_new_commit, *, bump="patch"):
     # Published tags make reruns deterministic even if a newer stable tag has appeared.
     head_nightlies = [(tag, match) for tag in head_tags
                       if (match := NIGHTLY_VERSION.fullmatch(tag.removeprefix("v")))]
@@ -52,7 +53,7 @@ def nightly_tag(tags, head_tags, fallback, build_date, run_number, require_new_c
             return tag
     if require_new_commit and head_nightlies:
         return None
-    base = next_stable_version(tags, fallback, "patch")
+    base = next_stable_version(tags, fallback, bump)
     return f"{base}-nightly.{build_date:%Y%m%d}.{run_number}"
 
 
@@ -71,6 +72,7 @@ def main():
     nightly = subcommands.add_parser("nightly", help="Choose a Nightly release tag")
     nightly.add_argument("run_number", type=int)
     nightly.add_argument("date", type=date.fromisoformat)
+    nightly.add_argument("--bump", choices=NIGHTLY_BUMPS, default="patch")
     nightly.add_argument("--require-new-commit", action="store_true")
     args = parser.parse_args()
     if args.command == "build":
@@ -87,7 +89,7 @@ def main():
         return
 
     next_tag = nightly_tag(git_tags("--merged", "HEAD"), git_tags("--points-at", "HEAD"),
-                           fallback, args.date, args.run_number, args.require_new_commit)
+                           fallback, args.date, args.run_number, args.require_new_commit, bump=args.bump)
     if next_tag is not None:
         print(next_tag)
 
