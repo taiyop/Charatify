@@ -174,10 +174,15 @@
 "通知を表示するアプリの設定を開きます" = "Opens the notification app settings";
 "設定に戻る" = "Back to Settings";
 "バナーのアプリ名で判定します。通知元を特定できない通知は表示されません。" = "Matches apps by the name in the banner. Notifications from unidentified senders are hidden.";
-"アプリを選ぶと、そのアプリの通知が表示されます。" = "Select an app to show its notifications.";
+"アプリを追加" = "Add App";
+"選んだアプリに戻る" = "Back to Selected Apps";
+"アプリが選ばれていません。" = "No apps selected.";
 "アプリを検索" = "Search apps";
 "アプリを読み込み中" = "Loading apps";
 "アプリが見つかりません" = "No apps found";
+"追加できるアプリがありません" = "No apps to add";
+"選択から外す" = "Remove from selection";
+"「%@」を選択から外す" = "Remove %@ from selection";
 "通知センターを読み取れません（%@）" = "Can't read Notification Center (%@)";
 "通知の読み取りを再試行中です。通知センターを閉じてください。" = "Retrying to read notifications. Close Notification Center.";
 "このアプリの通知が無効です。システム設定の「通知」で許可してください。" = "Notifications are off for this app. Allow them in System Settings > Notifications.";
