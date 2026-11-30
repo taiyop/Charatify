@@ -73,6 +73,8 @@ private extension NSImage {
 
 @MainActor
 final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
+    static let screenInset: CGFloat = 20
+
     @Published var notice: Notice?
     /// Preferred expressions for the current notice, ending in `.normal`.
     @Published var expressions: [CharacterExpression] = [.normal]
@@ -96,7 +98,16 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
     init(settings: SettingsStore) { self.settings = settings }
 
     /// Reference box for the saved position. The actual panel grows up from its bottom centre.
-    var baseSize: CGSize { CGSize(width: 390, height: 262 + settings.characterSize) }
+    var baseSize: CGSize {
+        CGSize(width: 390 * settings.notificationScale,
+               height: (262 + settings.characterSize) * settings.notificationScale)
+    }
+
+    var messageHeightCap: CGFloat {
+        let screenHeight = settings.selectedScreen?.visibleFrame.height ?? 800
+        // Keep the displayed bubble within about 40% of the screen.
+        return max(88, min(BubbleMetrics.maxMessageHeight, screenHeight * 0.4 / settings.notificationScale - 110))
+    }
 
     func receive(_ notice: Notice, expressions: [CharacterExpression] = [.normal]) {
         guard settings.enabled else { return }
@@ -172,8 +183,8 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
     func reposition() {
         guard showing, let screen = settings.selectedScreen else { return }
         let visible = screen.visibleFrame
-        let base = Placement.frame(size: baseSize, visible: visible, x: settings.x, y: settings.y)
-        panel?.setFrame(Placement.anchored(size: contentSize ?? baseSize, base: base, visible: visible), display: true)
+        let base = Placement.frame(size: baseSize, visible: visible, x: settings.x, y: settings.y, margin: Self.screenInset)
+        panel?.setFrame(Placement.anchored(size: contentSize ?? baseSize, base: base, visible: visible, margin: Self.screenInset), display: true)
     }
 
     /// Called by the SwiftUI content with its natural size, so the panel hugs the bubble.
@@ -184,15 +195,17 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
         if positioning, let panel {
             let base = Placement.base(of: panel.frame, baseSize: baseSize)
             let visible = (panel.screen ?? settings.selectedScreen)?.visibleFrame ?? panel.frame
-            panel.setFrame(Placement.anchored(size: size, base: base, visible: visible), display: true)
+            panel.setFrame(Placement.anchored(size: size, base: base, visible: visible, margin: Self.screenInset), display: true)
         } else { reposition() }
+    }
+
+    func refreshBubbleLayout() {
+        if let notice { layoutBubble(for: notice) }
     }
 
     /// Picks the bubble width and message height up front, measured with the exact text view.
     private func layoutBubble(for notice: Notice) {
-        let screenHeight = settings.selectedScreen?.visibleFrame.height ?? 800
-        // Keep the whole bubble within about 40% of the screen; scroll only beyond that.
-        let cap = max(88, min(BubbleMetrics.maxMessageHeight, screenHeight * 0.4 - 110))
+        let cap = messageHeightCap
         var width = BubbleMetrics.baseWidth
         var height = BubbleMetrics.messageHeight(notice.displayBody, bubbleWidth: width)
         if height > BubbleMetrics.wideningHeight {
@@ -213,7 +226,7 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
         } ?? settings.selectedScreen
         if let screen {
             let base = Placement.base(of: panel.frame, baseSize: baseSize)
-            let point = Placement.normalized(frame: base, visible: screen.visibleFrame)
+            let point = Placement.normalized(frame: base, visible: screen.visibleFrame, margin: Self.screenInset)
             settings.displayID = SettingsStore.id(for: screen)
             settings.x = point.x; settings.y = point.y
         }
@@ -359,20 +372,64 @@ private struct OverlayView: View {
     @ObservedObject var controller: OverlayController
     @ObservedObject var settings: SettingsStore
 
+    private var scaledLayout: NoticeScaleLayout {
+        let availableSize = settings.selectedScreen?.visibleFrame.insetBy(
+            dx: OverlayController.screenInset, dy: OverlayController.screenInset
+        ).size
+        return NoticeScaleLayout(requestedScale: settings.notificationScale, availableSize: availableSize)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            if let notice = controller.notice {
-                NoticeStage(notice: notice, controller: controller, settings: settings)
-                    .id(controller.showCount)
+        let layout = scaledLayout
+        layout {
+            VStack(spacing: 0) {
+                if let notice = controller.notice {
+                    NoticeStage(notice: notice, controller: controller, settings: settings)
+                        .id(controller.showCount)
+                }
             }
+            .padding(.vertical, 10)
+            .modifier(NoticeScaleLayout.Transform(layout: layout))
         }
-        .padding(.vertical, 10)
         .fixedSize()
         .onGeometryChange(for: CGSize.self, of: { $0.size }) { controller.contentSizeChanged($0) }
+        .onChange(of: controller.messageHeightCap) { _, _ in controller.refreshBubbleLayout() }
         .onHover { inside in
             if inside { controller.pauseDismissTimer() } else { controller.startDismissTimer() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+}
+
+/// Reports the transformed size to SwiftUI and the panel, while laying out the notice in its original points.
+private struct NoticeScaleLayout: Layout {
+    let requestedScale: CGFloat
+    let availableSize: CGSize?
+
+    private func scale(for size: CGSize) -> CGFloat {
+        guard let availableSize, size.width > 0, size.height > 0 else { return requestedScale }
+        return min(requestedScale, max(1, availableSize.width) / size.width,
+                   max(1, availableSize.height) / size.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let size = content.sizeThatFits(.unspecified)
+        let scale = scale(for: size)
+        return CGSize(width: size.width * scale, height: size.height * scale)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: .unspecified)
+    }
+
+    struct Transform: GeometryEffect {
+        let layout: NoticeScaleLayout
+
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            let scale = layout.scale(for: size)
+            return ProjectionTransform(CGAffineTransform(scaleX: scale, y: scale))
+        }
     }
 }
 

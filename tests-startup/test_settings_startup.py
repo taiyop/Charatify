@@ -44,7 +44,7 @@ class SettingsStartupTests(unittest.TestCase):
         self.home = Path(self.temp.name).resolve()
 
     def launch(self, bundle_id, values, enabled, duration, display,
-               use_character_menu_icon=None, use_character_dock_icon=None):
+               use_character_menu_icon=None, use_character_dock_icon=None, *, notification_scale=None):
         contents = self.home / f"{bundle_id}.app/Contents"
         executable = contents / "MacOS/SettingsStartupCheck"
         executable.parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,8 @@ class SettingsStartupTests(unittest.TestCase):
         }))
         fixture = self.home / "settings.plist"
         fixture.write_bytes(plistlib.dumps(values))
-        cmd = [str(executable), bundle_id, str(fixture), str(enabled).lower(), str(duration), display, str(self.home)]
+        cmd = [str(executable), bundle_id, str(fixture), str(enabled).lower(), str(duration),
+               display, str(self.home), str(notification_scale)]
         if use_character_menu_icon is not None and use_character_dock_icon is not None:
             cmd.extend([str(use_character_menu_icon).lower(), str(use_character_dock_icon).lower()])
         result = subprocess.run(cmd, env=dict(os.environ, CFFIXED_USER_HOME=str(self.home)),
@@ -78,6 +79,13 @@ class SettingsStartupTests(unittest.TestCase):
                 self.launch(bundle_id, {"enabled": True, "duration": 999, "displayID": "main",
                                        "characterAppearance": b"invalid json", "iconConfiguration": b"invalid json"},
                             True, 30, "main")
+
+    def test_startup_reads_and_clamps_notification_scale(self):
+        for saved, expected in [("invalid", 1), (0.5, 0.75), (1.25, 1.25), (2, 1.5)]:
+            with self.subTest(saved=saved):
+                self.launch(IDENTIFIERS[0], {"enabled": True, "duration": 8, "displayID": "main",
+                                            "notificationScale": saved}, True, 8, "main",
+                            notification_scale=expected)
 
     def test_startup_reads_independent_icon_toggles(self):
         cases = [(False, True), (True, False), (False, False)]

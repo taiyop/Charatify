@@ -149,6 +149,18 @@ struct SettingsView: View {
                         Text("それぞれオフにするとアプリ既定のアイコンを使います。キャラクター未設定時はどちらも既定のアイコンになります。")
                             .font(.system(size: 10)).foregroundStyle(.secondary)
                         HStack {
+                            let percentage = Text(settings.notificationScale, format: .percent.precision(.fractionLength(0)))
+                            Text("通知の表示サイズ").font(.caption).accessibilityHidden(true)
+                            Slider(value: $settings.notificationScale, in: SettingsStore.notificationScaleRange, step: 0.05) {
+                                Text("通知の表示サイズ")
+                            }
+                            .labelsHidden()
+                            .accessibilityValue(percentage)
+                            percentage
+                                .font(.caption.monospacedDigit()).frame(width: 44, alignment: .trailing)
+                                .accessibilityHidden(true)
+                        }
+                        HStack {
                             Text("表示時間").font(.caption)
                             Slider(value: $settings.duration, in: 3...30, step: 1)
                             Text("\(Int(settings.duration))秒").font(.caption.monospacedDigit()).frame(width: 35)

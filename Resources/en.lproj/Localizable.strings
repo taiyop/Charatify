@@ -92,6 +92,7 @@
 "右" = "right";
 "%@・%@に表示" = "Show at %@ %@";
 "表示と起動" = "Display & Launch";
+"通知の表示サイズ" = "Notification Size";
 "メニューバーアイコンをキャラクターに変更" = "Use Character as Menu Bar Icon";
 "Dockアイコンをキャラクターに変更" = "Use Character as Dock Icon";
 "それぞれオフにするとアプリ既定のアイコンを使います。キャラクター未設定時はどちらも既定のアイコンになります。" = "When off, the app's default icon is used. Both use the default icon if no character is set.";

@@ -8,12 +8,15 @@ import NotificationCore
 
 @MainActor
 final class SettingsStore: ObservableObject {
+    static let notificationScaleRange = 0.75...1.5
+
     @Published var enabled: Bool { didSet { save() } }
     @Published var displayID: String { didSet { save() } }
     @Published var x: Double { didSet { save() } }
     @Published var y: Double { didSet { save() } }
     @Published var duration: Double { didSet { save() } }
     @Published var characterSize: Double { didSet { save() } }
+    @Published var notificationScale: Double { didSet { save() } }
     @Published var showInDock: Bool { didSet { save() } }
     @Published var useCharacterMenuBarIcon: Bool { didSet { save() } }
     @Published var useCharacterDockIcon: Bool { didSet { save() } }
@@ -46,6 +49,9 @@ final class SettingsStore: ObservableObject {
         y = d.object(forKey: "y") as? Double ?? 0.0
         duration = min(30, max(3, d.object(forKey: "duration") as? Double ?? 8))
         characterSize = min(200, max(80, d.object(forKey: "characterSize") as? Double ?? 140))
+        let scale = d.object(forKey: "notificationScale") as? Double ?? 1
+        let scaleRange = Self.notificationScaleRange
+        notificationScale = min(scaleRange.upperBound, max(scaleRange.lowerBound, scale))
         showInDock = d.bool(forKey: "showInDock")
         useCharacterMenuBarIcon = d.bool(forKey: "useCharacterMenuBarIcon")
         useCharacterDockIcon = d.object(forKey: "useCharacterDockIcon") as? Bool ?? true
@@ -186,6 +192,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(x, forKey: "x"); defaults.set(y, forKey: "y")
         defaults.set(duration, forKey: "duration")
         defaults.set(characterSize, forKey: "characterSize")
+        defaults.set(notificationScale, forKey: "notificationScale")
         defaults.set(showInDock, forKey: "showInDock")
         defaults.set(useCharacterMenuBarIcon, forKey: "useCharacterMenuBarIcon")
         defaults.set(useCharacterDockIcon, forKey: "useCharacterDockIcon")
