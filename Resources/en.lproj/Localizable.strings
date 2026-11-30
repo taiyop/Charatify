@@ -34,6 +34,10 @@
 "表示スタイル" = "Display Style";
 "形" = "Shape";
 "収め方" = "Fit";
+"左右の表示位置" = "Horizontal Position";
+"上下の表示位置" = "Vertical Position";
+"切り抜きの倍率" = "Crop Zoom";
+"スクロール・ピンチで倍率調整\nドラッグで移動" = "Scroll or pinch to zoom\nDrag to move";
 "自動" = "Automatic";
 "元の形" = "Original";
 "角丸" = "Rounded";

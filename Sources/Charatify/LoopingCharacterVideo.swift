@@ -1,14 +1,13 @@
 import SwiftUI
 import AVFoundation
-import CharacterMediaKit
 
 /// No playback controls or hit testing: notifications remain draggable and clickable.
 struct LoopingCharacterVideo: NSViewRepresentable {
     let url: URL
-    let fit: CharacterFit
+    let cropRect: CGRect?
 
     func makeNSView(context: Context) -> CharacterVideoSurface { CharacterVideoSurface() }
-    func updateNSView(_ view: CharacterVideoSurface, context: Context) { view.configure(url: url, fit: fit) }
+    func updateNSView(_ view: CharacterVideoSurface, context: Context) { view.configure(url: url, cropRect: cropRect) }
     static func dismantleNSView(_ view: CharacterVideoSurface, coordinator: ()) { view.stop() }
 }
 
@@ -19,12 +18,14 @@ final class CharacterVideoSurface: NSView {
     private var looper: AVPlayerLooper?
     private var preparation: Task<Void, Never>?
     private var url: URL?
+    private var cropRect: CGRect?
     private var observers: [NSObjectProtocol] = []
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.masksToBounds = true
         playerLayer.player = player
         layer?.addSublayer(playerLayer)
         player.isMuted = true
@@ -35,13 +36,27 @@ final class CharacterVideoSurface: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func layout() {
         super.layout()
+        layoutPlayerLayer()
+    }
+
+    private func layoutPlayerLayer() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        playerLayer.frame = bounds
+        if let cropRect {
+            // SwiftUI positions the crop from the top, while the backing layer starts at the bottom.
+            playerLayer.frame = CGRect(x: bounds.minX + cropRect.minX, y: bounds.maxY - cropRect.maxY,
+                                       width: cropRect.width, height: cropRect.height)
+        } else {
+            playerLayer.frame = bounds
+        }
         CATransaction.commit()
     }
 
-    func configure(url: URL, fit: CharacterFit) {
-        playerLayer.videoGravity = fit == .fill ? .resizeAspectFill : .resizeAspect
+    func configure(url: URL, cropRect: CGRect?) {
+        if self.cropRect != cropRect {
+            self.cropRect = cropRect
+            playerLayer.videoGravity = cropRect == nil ? .resizeAspect : .resizeAspectFill
+            layoutPlayerLayer()
+        }
         guard self.url != url else { return }
         stop()
         self.url = url

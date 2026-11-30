@@ -23,15 +23,23 @@ struct CharacterView: View {
             let style = appearance.clamped
             let decorated = style.shape != .original && (style.shape != .automatic || image.isOpaque || videoURL != nil)
             let frame = style.frame(source: image.size, size: size)
+            let cropRect = style.fillsFrame ? style.filledMediaRect(source: image.size, frame: frame) : nil
             let radius = style.shape == .rounded ? size * style.cornerRadius : (style.shape == .automatic && decorated ? size * 0.12 : 0)
             let mask = CharacterFrameShape(shape: style.shape, radius: radius)
             ZStack {
                 // Also provides a still fallback while AVFoundation prepares a video.
-                Image(nsImage: image).resizable().interpolation(.high)
-                    .aspectRatio(contentMode: style.shape.usesSquareFrame && style.fit == .fill ? .fill : .fit)
-                    .frame(width: frame.width, height: frame.height).clipped()
+                if let cropRect {
+                    Canvas { context, _ in
+                        context.draw(Image(nsImage: image).interpolation(.high), in: cropRect)
+                    }
+                    .frame(width: frame.width, height: frame.height)
+                } else {
+                    Image(nsImage: image).resizable().interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: frame.width, height: frame.height).clipped()
+                }
                 if let videoURL {
-                    LoopingCharacterVideo(url: videoURL, fit: style.shape.usesSquareFrame ? style.fit : .fit)
+                    LoopingCharacterVideo(url: videoURL, cropRect: cropRect)
                         .frame(width: frame.width, height: frame.height)
                 }
             }

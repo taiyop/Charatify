@@ -122,5 +122,94 @@ final class CharacterMediaKitTests: XCTestCase {
         style.cornerRadius = .nan; style.borderWidth = 50
         XCTAssertEqual(style.clamped.cornerRadius, 0.12); XCTAssertEqual(style.clamped.borderWidth, 8)
     }
+
+    func testFillCropMovesBetweenImageEdgesWithoutExposingEmptySpace() {
+        var style = CharacterAppearance()
+        style.shape = .rounded
+        let frame = CGSize(width: 100, height: 100)
+        let landscape = CGSize(width: 300, height: 150)
+        let portrait = CGSize(width: 150, height: 300)
+        XCTAssertEqual(style.filledMediaRect(source: landscape, frame: frame),
+                       CGRect(x: -50, y: 0, width: 200, height: 100))
+        XCTAssertEqual(style.filledMediaRect(source: portrait, frame: frame),
+                       CGRect(x: 0, y: -50, width: 100, height: 200))
+
+        style.cropPosition = CGPoint(x: -1, y: -1)
+        XCTAssertEqual(style.filledMediaRect(source: landscape, frame: frame).origin, .zero)
+        XCTAssertEqual(style.filledMediaRect(source: portrait, frame: frame).origin, .zero)
+        style.cropPosition = CGPoint(x: 2, y: 2)
+        XCTAssertEqual(style.filledMediaRect(source: landscape, frame: frame),
+                       CGRect(x: -100, y: 0, width: 200, height: 100))
+        XCTAssertEqual(style.filledMediaRect(source: portrait, frame: frame),
+                       CGRect(x: 0, y: -100, width: 100, height: 200))
+    }
+
+    func testSavedStylesWithoutCropStayCenteredAndCustomCropRoundTrips() throws {
+        let saved = Data(#"{"shape":"circle","fit":"fill","cornerRadius":0.12,"borderWidth":3,"borderColor":"mint","shadow":false}"#.utf8)
+        var style = try JSONDecoder().decode(CharacterAppearance.self, from: saved)
+        XCTAssertEqual(style.cropPosition, CharacterAppearance.centeredCrop)
+        XCTAssertEqual(style.cropZoom, 1)
+        XCTAssertEqual(style.borderColor, .mint)
+        XCTAssertFalse(style.shadow)
+
+        style.cropPosition = CGPoint(x: 0.2, y: 0.9)
+        style.cropZoom = 2.25
+        let restored = try JSONDecoder().decode(CharacterAppearance.self, from: JSONEncoder().encode(style))
+        XCTAssertEqual(restored, style)
+        XCTAssertEqual(restored.cropPosition, CGPoint(x: 0.2, y: 0.9))
+        XCTAssertEqual(restored.cropZoom, 2.25)
+        style.cropPosition = CGPoint(x: .nan, y: 0.9)
+        XCTAssertEqual(style.cropPosition, CGPoint(x: 0.5, y: 0.9))
+    }
+
+    func testZoomKeepsTheFrameFixedAndLetsSquareMediaPanOnBothAxes() {
+        var style = CharacterAppearance()
+        style.shape = .square
+        let source = CGSize(width: 200, height: 200)
+        let frame = style.frame(source: source, size: 100)
+        XCTAssertEqual(style.filledMediaOverflow(source: source, frame: frame), .zero)
+
+        style.cropZoom = 2
+        let overflow = style.filledMediaOverflow(source: source, frame: frame)
+        XCTAssertEqual(overflow, CGSize(width: 100, height: 100))
+        style.cropPosition = style.cropPosition(afterDragging: CGSize(width: 25, height: -25), within: overflow)
+        XCTAssertEqual(style.filledMediaRect(source: source, frame: frame),
+                       CGRect(x: -25, y: -75, width: 200, height: 200))
+
+        style.cropZoom = 8
+        XCTAssertEqual(style.cropZoom, CharacterAppearance.cropZoomRange.upperBound)
+        style.cropZoom = 0.5
+        XCTAssertEqual(style.cropZoom, 1)
+        XCTAssertEqual(style.filledMediaRect(source: source, frame: frame), CGRect(origin: .zero, size: frame))
+        style.cropZoom = .infinity
+        XCTAssertEqual(style.cropZoom, 1)
+    }
+
+    func testDraggingCropReachesBothEdgesAndReversesImmediately() {
+        var style = CharacterAppearance()
+        let frame = CGSize(width: 150, height: 150)
+        let landscape = CGSize(width: 300, height: 150)
+        let horizontalTravel = style.filledMediaOverflow(source: landscape, frame: frame)
+        XCTAssertEqual(horizontalTravel, CGSize(width: 150, height: 0))
+
+        style.cropPosition = style.cropPosition(afterDragging: CGSize(width: 120, height: 40), within: horizontalTravel)
+        XCTAssertEqual(style.cropPosition, CGPoint(x: 0, y: 0.5))
+        XCTAssertEqual(style.filledMediaRect(source: landscape, frame: frame).minX, 0)
+        style.cropPosition = style.cropPosition(afterDragging: CGSize(width: -15, height: 20), within: horizontalTravel)
+        XCTAssertEqual(style.cropPosition.x, 0.1, accuracy: 0.0001)
+        style.cropPosition = style.cropPosition(afterDragging: CGSize(width: -160, height: 20), within: horizontalTravel)
+        XCTAssertEqual(style.cropPosition, CGPoint(x: 1, y: 0.5))
+        XCTAssertEqual(style.filledMediaRect(source: landscape, frame: frame).maxX, frame.width)
+
+        let portrait = CGSize(width: 150, height: 300)
+        let verticalTravel = style.filledMediaOverflow(source: portrait, frame: frame)
+        XCTAssertEqual(verticalTravel, CGSize(width: 0, height: 150))
+        style.cropPosition = style.cropPosition(afterDragging: CGSize(width: 40, height: 120), within: verticalTravel)
+        XCTAssertEqual(style.cropPosition, CGPoint(x: 1, y: 0))
+        XCTAssertEqual(style.filledMediaRect(source: portrait, frame: frame).minY, 0)
+        style.cropPosition = style.cropPosition(afterDragging: CGSize(width: 40, height: -160), within: verticalTravel)
+        XCTAssertEqual(style.cropPosition, CGPoint(x: 1, y: 1))
+        XCTAssertEqual(style.filledMediaRect(source: portrait, frame: frame).maxY, frame.height)
+    }
 }
 

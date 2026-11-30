@@ -55,7 +55,7 @@ struct ExpressionSettings: View {
         HStack(spacing: 10) {
             Group {
                 if let image = settings.expressionImages[expression] {
-                    CharacterView(image: image, size: 40, appearance: settings.appearance)
+                    CharacterCropPreview(image: image, size: 40, appearance: $settings.appearance)
                 } else {
                     RoundedRectangle(cornerRadius: 8)
                         .strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3]))

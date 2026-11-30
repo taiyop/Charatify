@@ -25,7 +25,8 @@ struct SettingsView: View {
                         .font(.caption.bold()).foregroundStyle(.orange)
                 }
                 Spacer()
-                CharacterView(image: settings.image, size: 150, videoURL: settings.videoURL, appearance: settings.appearance)
+                CharacterCropPreview(image: settings.image, size: 150, videoURL: settings.videoURL,
+                                     appearance: $settings.appearance, showsHint: true)
                     .frame(maxWidth: .infinity)
                 Text("いつもの通知を、\n好きなキャラクターから。")
                     .font(.system(size: 23, weight: .semibold)).lineSpacing(6)
@@ -86,6 +87,8 @@ struct SettingsView: View {
                         }
                         if settings.image != nil {
                             Button("標準に戻す") { settings.resetImage() }.font(.caption).disabled(settings.isImporting)
+                        }
+                        if settings.image != nil || !settings.expressionImages.isEmpty {
                             CharacterAppearanceSettings(settings: settings)
                         }
                         if settings.image != nil { IconAdjustmentView(settings: settings, controller: characterIcon) }
