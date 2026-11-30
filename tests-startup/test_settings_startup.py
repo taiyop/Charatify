@@ -2,8 +2,10 @@
 import json
 import os
 import plistlib
+import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -35,6 +37,9 @@ class SettingsStartupTests(unittest.TestCase):
         subprocess.run([
             "swiftc", *flags, "-parse-as-library", "-I", str(build),
             str(ROOT / "Sources/Charatify/Settings.swift"),
+            str(ROOT / "Sources/Charatify/ExpressionLabels.swift"),
+            str(ROOT / "Sources/Charatify/ExpressionAgentConnection.swift"),
+            str(ROOT / "Sources/Charatify/ExpressionMCPServer.swift"),
             str(ROOT / "tests-startup/SettingsStartupCheck.swift"),
             *objects, "-o", str(cls.executable),
         ], check=True, cwd=ROOT)
@@ -44,9 +49,7 @@ class SettingsStartupTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name).resolve()
 
-    def launch(self, bundle_id, values, enabled, duration, display,
-               use_character_menu_icon=None, use_character_dock_icon=None, *, notification_scale=None,
-               notification_app_ids=(), restricts_notification_apps=False):
+    def make_bundle(self, bundle_id):
         contents = self.home / f"{bundle_id}.app/Contents"
         executable = contents / "MacOS/SettingsStartupCheck"
         executable.parent.mkdir(parents=True, exist_ok=True)
@@ -58,6 +61,12 @@ class SettingsStartupTests(unittest.TestCase):
             "CFBundleExecutable": executable.name,
             "CFBundlePackageType": "APPL",
         }))
+        return executable
+
+    def launch(self, bundle_id, values, enabled, duration, display,
+               use_character_menu_icon=None, use_character_dock_icon=None, *, notification_scale=None,
+               notification_app_ids=(), restricts_notification_apps=False):
+        executable = self.make_bundle(bundle_id)
         fixture = self.home / "settings.plist"
         # Override the app's persistent filter even when this case tests the fallback.
         fixture.write_bytes(plistlib.dumps({"notificationAppFilter": b"", **values}))
@@ -116,6 +125,78 @@ class SettingsStartupTests(unittest.TestCase):
                         "useCharacterMenuBarIcon": menu_icon,
                         "useCharacterDockIcon": dock_icon,
                     }, True, 8, "main", menu_icon, dock_icon)
+
+    def test_stdio_mcp_registers_expressions_in_running_settings(self):
+        executable = self.make_bundle(IDENTIFIERS[1])
+        media_root = self.home / "Library/Application Support/CharacterNotification-Dev"
+        media_root.mkdir(parents=True)
+        image = self.home / "test character.png"
+        shutil.copyfile(ROOT / "Resources/Charatify.png", image)
+        shutil.copyfile(image, media_root / "character.png")
+        invalid_image = self.home / "invalid.png"
+        invalid_image.write_text("not an image")
+        video = ROOT / "assets/intro-video/Charatify-intro-ja.mp4"
+        environment = dict(os.environ, CFFIXED_USER_HOME=str(self.home))
+
+        def call(name, **arguments):
+            return ("tools/call", {"name": name, "arguments": arguments})
+
+        def request(*calls):
+            lines = [json.dumps({"jsonrpc": "2.0", "id": index, "method": method, "params": params})
+                     for index, (method, params) in enumerate(calls)]
+            process = subprocess.run([str(executable), "--mcp", str(socket_path)], input="\n".join(lines) + "\n",
+                                     env=environment, capture_output=True, text=True, check=True, timeout=30)
+            responses = [json.loads(line) for line in process.stdout.splitlines()]
+            self.assertEqual([response["id"] for response in responses], list(range(len(calls))))
+            return [response["result"] for response in responses]
+
+        with tempfile.TemporaryDirectory(prefix="charatify-mcp-", dir="/tmp") as socket_dir:
+            socket_path = Path(socket_dir) / "app.sock"
+            no_app, = request(call("list_expressions"))
+            self.assertTrue(no_app["isError"])
+            listener = subprocess.Popen([str(executable), "--serve-expressions", str(socket_path), str(self.home)],
+                                        env=environment)
+            try:
+                deadline = time.monotonic() + 5
+                while not socket_path.is_socket() and listener.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(socket_path.is_socket(), "The app did not start its local expression listener")
+                initialized, tools, before, added, duplicate, invalid, video_result, after = request(
+                    ("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                    "clientInfo": {"name": "test", "version": "1"}}),
+                    ("tools/list", {}),
+                    call("list_expressions"),
+                    call("set_expression_asset", expression="done", path=str(image)),
+                    call("set_expression_asset", expression="done", path=str(video)),
+                    call("set_expression_asset", expression="done", path=str(invalid_image), replace=True),
+                    call("set_expression_asset", expression="sleepy", path=str(video)),
+                    call("list_expressions"),
+                )
+                self.assertEqual(initialized["protocolVersion"], "2025-11-25")
+                self.assertEqual([tool["name"] for tool in tools["tools"]], ["list_expressions", "set_expression_asset"])
+                self.assertEqual(Path(before["structuredContent"]["referenceImagePath"]).resolve(),
+                                 media_root / "character.png")
+                self.assertFalse(any(slot["registered"] for slot in before["structuredContent"]["expressions"]))
+                self.assertEqual(added["structuredContent"], {"expression": "done", "kind": "image", "registered": True})
+                self.assertTrue(duplicate["isError"])
+                self.assertTrue(invalid["isError"])
+                self.assertEqual(video_result["structuredContent"]["kind"], "video")
+                registered = {slot["id"]: slot["kind"] for slot in after["structuredContent"]["expressions"]
+                              if slot["registered"]}
+                self.assertEqual(registered, {"done": "image", "sleepy": "video"})
+
+                modern = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+                method, params = call("set_expression_asset", expression="done", path=str(video), replace=True)
+                discovered, replaced = request(("server/discover", {"_meta": modern}),
+                                               (method, dict(params, _meta=modern)))
+                self.assertIn("2026-07-28", discovered["supportedVersions"])
+                self.assertEqual(replaced["resultType"], "complete")
+                self.assertEqual(replaced["structuredContent"]["kind"], "video")
+                manifest = json.loads((media_root / "expressions/done/media.json").read_text())
+                self.assertEqual(manifest["kind"], "video")
+            finally:
+                listener.terminate()
+                listener.wait(timeout=5)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,17 @@ import CharacterMediaKit
 import AppConfiguration
 import NotificationCore
 
+enum CharacterImportError: LocalizedError {
+    case busy, occupied
+
+    var errorDescription: String? {
+        switch self {
+        case .busy: String(localized: "別の素材を処理中です。完了後にもう一度お試しください。")
+        case .occupied: String(localized: "この表情は登録済みです。置き換えを許可してからお試しください。")
+        }
+    }
+}
+
 @MainActor
 final class SettingsStore: ObservableObject {
     static let notificationScaleRange = 0.75...1.5
@@ -156,23 +167,32 @@ final class SettingsStore: ObservableObject {
         picker.allowsMultipleSelection = false
         picker.message = kind == .video ? String(localized: "キャラクター動画を選択してください。200MB以下のMP4・MOV・M4Vに対応します。") : String(localized: "キャラクター画像を選択してください。透過PNGがおすすめです。")
         guard picker.runModal() == .OK, let url = picker.url else { return }
+        Task {
+            do {
+                try await importMedia(url, kind: kind, expression: expression, replace: true)
+            } catch { imageError = error.localizedDescription }
+        }
+    }
+
+    func importMedia(_ url: URL, kind: CharacterMediaKind, expression: CharacterExpression, replace: Bool) async throws {
+        guard !isImporting else { throw CharacterImportError.busy }
+        guard replace || expressionMedia[expression] == nil else { throw CharacterImportError.occupied }
         isImporting = true
         imageError = nil
-        Task {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() }; isImporting = false }
-            do {
-                if expression == .normal {
-                    let imported = try await mediaStore.importFile(url, kind: kind)
-                    media = imported
-                    image = NSImage(contentsOf: imported.posterURL(in: Self.mediaRoot))
-                } else {
-                    let root = Self.expressionRoot(expression)
-                    let imported = try await CharacterMediaStore(root: root).importFile(url, kind: kind)
-                    expressionMedia[expression] = imported
-                    expressionImages[expression] = NSImage(contentsOf: imported.posterURL(in: root))
-                }
-            } catch { imageError = error.localizedDescription }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            isImporting = false
+        }
+        if expression == .normal {
+            let imported = try await mediaStore.importFile(url, kind: kind)
+            media = imported
+            image = NSImage(contentsOf: imported.posterURL(in: Self.mediaRoot))
+        } else {
+            let root = Self.expressionRoot(expression)
+            let imported = try await CharacterMediaStore(root: root).importFile(url, kind: kind)
+            expressionMedia[expression] = imported
+            expressionImages[expression] = NSImage(contentsOf: imported.posterURL(in: root))
         }
     }
 

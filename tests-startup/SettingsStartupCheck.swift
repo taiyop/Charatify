@@ -8,6 +8,20 @@ struct SettingsStartupCheck {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
+        if arguments[1] == ExpressionMCPServer.launchArgument {
+            ExpressionMCPServer.run(at: arguments[2])
+            return
+        }
+        if arguments[1] == "--serve-expressions" {
+            let home = URL(fileURLWithPath: arguments[3]).resolvingSymlinksInPath()
+            precondition(SettingsStore.mediaRoot.resolvingSymlinksInPath().path.hasPrefix(home.path + "/"))
+            let settings = SettingsStore()
+            let listener = try! ExpressionAgentListener(path: arguments[2]) { request in
+                await request.perform(in: settings)
+            }
+            withExtendedLifetime(listener) { RunLoop.main.run() }
+            return
+        }
         let bundleID = arguments[1]
         let fixture = try! Data(contentsOf: URL(fileURLWithPath: arguments[2]))
         let values = try! PropertyListSerialization.propertyList(from: fixture, format: nil) as! [String: Any]

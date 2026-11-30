@@ -6,6 +6,16 @@ import CharacterIconKit
 import NotificationCore
 
 @main
+enum CharatifyEntryPoint {
+    @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == ExpressionMCPServer.launchArgument {
+            ExpressionMCPServer.run()
+        } else {
+            CharatifyApp.main()
+        }
+    }
+}
+
 struct CharatifyApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var body: some Scene { Settings { EmptyView() } }
@@ -14,6 +24,7 @@ struct CharatifyApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let settings = SettingsStore()
+    private var expressionAgentListener: ExpressionAgentListener?
     private let monitor = NotificationMonitor()
     private let notificationTest = NotificationTest()
     private let updater = AppUpdater()
@@ -36,6 +47,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).count > 1 {
             NSApp.terminate(nil)
             return
+        }
+        do {
+            expressionAgentListener = try ExpressionAgentListener { [settings] request in
+                await request.perform(in: settings)
+            }
+        } catch {
+            NSLog("Could not start the expression agent connection: %@", error.localizedDescription)
         }
         updater.start()
         characterIcon = CharacterIconController(settings: settings)
