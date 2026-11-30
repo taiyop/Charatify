@@ -10,7 +10,7 @@ import NotificationCore
 final class NotificationMonitor: ObservableObject {
     @Published private(set) var status = String(localized: "権限を確認中")
     @Published private(set) var trusted = false
-    @Published private(set) var receivedCount = 0
+    private var detectedCount = 0
     @Published private(set) var visibleBannerCount = 0
     var onNotice: ((Notice) -> Void)?
     var isEnabled: () -> Bool = { true }
@@ -175,13 +175,13 @@ final class NotificationMonitor: ObservableObject {
         visibleBannerCount = notices.count
         let arrivals = tracker.arrivals(notices)
         for notice in arrivals {
-            receivedCount += 1
+            detectedCount += 1
             onNotice?(notice)
         }
         if notices.isEmpty && roots.contains(where: containsUnparsedStack) {
             status = String(localized: "この通知の形式は未対応です（バナーを個別に読み取れません）")
         } else {
-            status = String(localized: "監視中 · \(receivedCount)件受信")
+            status = String(localized: "監視中 · \(detectedCount)件検出")
         }
     }
 

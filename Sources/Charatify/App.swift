@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var statusItem: NSStatusItem!
     private var menuBarIconSubscription: AnyCancellable?
     private var dockPresentationSubscription: AnyCancellable?
+    private var notificationAppFilterSubscription: AnyCancellable?
     private var settingsWindow: NSWindow?
     private var screenObserver: NSObjectProtocol?
     private var classifier = ExpressionClassifier()
@@ -40,6 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         characterIcon = CharacterIconController(settings: settings)
         characterIcon.start()
         overlay = OverlayController(settings: settings)
+        notificationAppFilterSubscription = settings.$notificationAppFilter.dropFirst().sink { [weak self] filter in
+            self?.overlay.applyNotificationAppFilter(filter)
+        }
         monitor.onNotice = { [weak self] in self?.deliver($0) }
         monitor.isEnabled = { [weak self] in self?.settings.enabled ?? false }
         monitor.onMonitoringSuspended = { [weak self] in self?.clearOverlay() }
@@ -104,8 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if CommandLine.arguments.contains("--preview") { overlay.preview(positioning: true) }
     }
 
-    /// Picks the expression, then hands the notice to the overlay. The sender lookup is
-    /// usually a cache hit; notices that arrive meanwhile wait their turn.
+    /// Resolves the sender and applies the current filter before classifying the notice.
     private func deliver(_ notice: Notice) {
         let arrival = Date()
         let generation = deliveryGeneration
@@ -113,10 +116,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         lastDelivery = Task { [weak self] in
             await previous?.value
             guard self?.deliveryGeneration == generation else { return }
-            let app = await AppIconResolver.shared.app(for: notice.source)
+            let candidates: [AppCandidate]
+            if notice.appSource != nil {
+                candidates = await AppIconResolver.shared.notificationCandidates()
+            } else {
+                candidates = []
+            }
             guard let self, generation == deliveryGeneration else { return }
-            let expressions = classifier.classify(notice, bundleID: app?.bundleID, at: arrival)
-            overlay.receive(notice, expressions: expressions)
+            let sender = notice.appSource.flatMap { AppMatcher.match(source: $0, in: candidates, preferRunning: false) }
+            guard settings.notificationAppFilter.allows(bundleID: sender?.bundleID) else { return }
+            let expressionSender = sender ?? notice.appSource.flatMap { AppMatcher.match(source: $0, in: candidates) }
+            let expressions = classifier.classify(notice, bundleID: expressionSender?.bundleID, at: arrival)
+            overlay.receive(notice, bundleID: sender?.bundleID, expressions: expressions)
         }
     }
 
@@ -125,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func open(_ notice: Notice) {
         Task {
             if await monitor.openBanner(for: notice) { return }
-            _ = await AppIconResolver.shared.activate(source: notice.source)
+            if let source = notice.appSource { _ = await AppIconResolver.shared.activate(source: source) }
         }
     }
 

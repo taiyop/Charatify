@@ -11,6 +11,9 @@ final class SettingsStore: ObservableObject {
     static let notificationScaleRange = 0.75...1.5
 
     @Published var enabled: Bool { didSet { save() } }
+    @Published var notificationAppFilter: NotificationAppFilter { didSet {
+        defaults.set(try? JSONEncoder().encode(notificationAppFilter), forKey: "notificationAppFilter")
+    } }
     @Published var displayID: String { didSet { save() } }
     @Published var x: Double { didSet { save() } }
     @Published var y: Double { didSet { save() } }
@@ -44,6 +47,8 @@ final class SettingsStore: ObservableObject {
         let d = UserDefaults.standard
         defaults = d
         enabled = d.object(forKey: "enabled") as? Bool ?? true
+        notificationAppFilter = d.data(forKey: "notificationAppFilter")
+            .flatMap { try? JSONDecoder().decode(NotificationAppFilter.self, from: $0) } ?? NotificationAppFilter()
         displayID = d.string(forKey: "displayID") ?? "main"
         x = d.object(forKey: "x") as? Double ?? 0.5
         y = d.object(forKey: "y") as? Double ?? 0.0

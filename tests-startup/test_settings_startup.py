@@ -1,4 +1,5 @@
 """Bundle-level regression for the settings crash, without touching user data."""
+import json
 import os
 import plistlib
 import subprocess
@@ -44,7 +45,8 @@ class SettingsStartupTests(unittest.TestCase):
         self.home = Path(self.temp.name).resolve()
 
     def launch(self, bundle_id, values, enabled, duration, display,
-               use_character_menu_icon=None, use_character_dock_icon=None, *, notification_scale=None):
+               use_character_menu_icon=None, use_character_dock_icon=None, *, notification_scale=None,
+               notification_app_ids=(), restricts_notification_apps=False):
         contents = self.home / f"{bundle_id}.app/Contents"
         executable = contents / "MacOS/SettingsStartupCheck"
         executable.parent.mkdir(parents=True, exist_ok=True)
@@ -57,9 +59,11 @@ class SettingsStartupTests(unittest.TestCase):
             "CFBundlePackageType": "APPL",
         }))
         fixture = self.home / "settings.plist"
-        fixture.write_bytes(plistlib.dumps(values))
+        # Override the app's persistent filter even when this case tests the fallback.
+        fixture.write_bytes(plistlib.dumps({"notificationAppFilter": b"", **values}))
         cmd = [str(executable), bundle_id, str(fixture), str(enabled).lower(), str(duration),
-               display, str(self.home), str(notification_scale)]
+               display, str(self.home), str(notification_scale), ",".join(notification_app_ids),
+               str(restricts_notification_apps).lower()]
         if use_character_menu_icon is not None and use_character_dock_icon is not None:
             cmd.extend([str(use_character_menu_icon).lower(), str(use_character_dock_icon).lower()])
         result = subprocess.run(cmd, env=dict(os.environ, CFFIXED_USER_HOME=str(self.home)),
@@ -86,6 +90,19 @@ class SettingsStartupTests(unittest.TestCase):
                 self.launch(IDENTIFIERS[0], {"enabled": True, "duration": 8, "displayID": "main",
                                             "notificationScale": saved}, True, 8, "main",
                             notification_scale=expected)
+
+    def test_startup_reads_notification_app_filter(self):
+        app_ids = ("com.apple.mail", "com.apple.ical")
+        for restricts_apps in (False, True):
+            with self.subTest(restricts_apps=restricts_apps):
+                saved_filter = json.dumps({
+                    "restrictsApps": restricts_apps,
+                    "selectedBundleIDs": app_ids,
+                }).encode()
+                self.launch(IDENTIFIERS[0], {"enabled": True, "duration": 8, "displayID": "main",
+                                            "notificationAppFilter": saved_filter},
+                            True, 8, "main", notification_app_ids=app_ids,
+                            restricts_notification_apps=restricts_apps)
 
     def test_startup_reads_independent_icon_toggles(self):
         cases = [(False, True), (True, False), (False, False)]

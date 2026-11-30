@@ -3,7 +3,8 @@ import CoreGraphics
 
 public struct Notice: Equatable, Identifiable {
     public let id: String
-    public let source: String
+    public let appSource: String?
+    public var source: String { appSource ?? String(localized: "通知") }
     public let title: String
     public let body: String
 
@@ -12,9 +13,9 @@ public struct Notice: Equatable, Identifiable {
     public var displayTitle: String { body.isEmpty ? "" : title }
     public var displayBody: String { body.isEmpty ? title : body }
 
-    public init(id: String, source: String, title: String, body: String) {
+    public init(id: String, source: String?, title: String, body: String) {
         self.id = id
-        self.source = source
+        self.appSource = source
         self.title = title
         self.body = body
     }
@@ -105,7 +106,7 @@ public enum BannerParser {
             if !nested.isEmpty { return nested }
             let fields = textFields(root)
             guard !fields.isEmpty else { return [] }
-            let source = fields.first(where: { $0.0 == "header" })?.1 ?? String(localized: "通知")
+            let source = fields.first(where: { $0.0 == "header" })?.1
             let title = fields.first(where: { $0.0 == "title" })?.1 ?? ""
             let body = fields.filter { $0.0 != "header" && $0.0 != "title" }.map(\.1).joined(separator: "\n")
             let fallback = fields.map(\.1).joined(separator: "\n")

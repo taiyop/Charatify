@@ -78,7 +78,9 @@ final class NotificationCoreTests: XCTestCase {
         let banner = AXNode(subrole: "AXNotificationCenterAlert", identifier: "1", children: [
             AXNode(role: "AXGroup", identifier: "body", children: [AXNode(role: "AXStaticText", text: "Message")])
         ])
-        XCTAssertEqual(BannerParser.notices(in: banner), [Notice(id: "1", source: "通知", title: "", body: "Message")])
+        let notices = BannerParser.notices(in: banner)
+        XCTAssertEqual(notices, [Notice(id: "1", source: nil, title: "", body: "Message")])
+        XCTAssertEqual(notices.first?.source, String(localized: "通知"))
     }
 
     func testCombinedTitleAndBodyRemainsFullyReadable() {
@@ -112,8 +114,31 @@ final class AppMatcherTests: XCTestCase {
         XCTAssertNil(AppMatcher.match(source: "Notes", in: [a, b]))
         let running = app(b.path, b.bundleID, b.names, running: true)
         XCTAssertEqual(AppMatcher.match(source: "Notes", in: [a, running])?.bundleID, "com.other.notes")
+        XCTAssertNil(AppMatcher.match(source: "Notes", in: [a, running], preferRunning: false))
         // Two copies of one app are not ambiguous.
         let copy = app("/Users/x/Applications/Notes.app", "COM.EXAMPLE.NOTES", ["Notes"])
         XCTAssertEqual(AppMatcher.match(source: "notes", in: [a, copy])?.path, a.path)
+    }
+}
+
+final class NotificationAppFilterTests: XCTestCase {
+    func testAllAppsIncludesUnidentifiedSendersAndRetainsSelection() {
+        var filter = NotificationAppFilter(selectedBundleIDs: ["com.apple.mail"])
+        XCTAssertTrue(filter.allows(bundleID: "com.apple.iCal"))
+        XCTAssertTrue(filter.allows(bundleID: nil))
+
+        filter.restrictsApps = true
+        XCTAssertTrue(filter.allows(bundleID: "com.apple.Mail"))
+        XCTAssertFalse(filter.allows(bundleID: "com.apple.iCal"))
+        XCTAssertFalse(filter.allows(bundleID: nil))
+    }
+
+    func testEmptySelectionAllowsNoAppsAndPersists() throws {
+        let filter = NotificationAppFilter(restrictsApps: true)
+        let restored = try JSONDecoder().decode(NotificationAppFilter.self, from: JSONEncoder().encode(filter))
+
+        XCTAssertEqual(restored, filter)
+        XCTAssertFalse(restored.allows(bundleID: "com.apple.mail"))
+        XCTAssertFalse(restored.allows(bundleID: nil))
     }
 }

@@ -12,6 +12,7 @@ struct SettingsView: View {
     @ObservedObject var updater: AppUpdater
     @State private var loginEnabled = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    @State private var isEditingNotificationApps = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -40,6 +41,21 @@ struct SettingsView: View {
             }
             .padding(28).frame(width: 265)
             .background(Color.teal.opacity(0.07))
+            detailsPane.frame(width: 495)
+        }
+        .frame(height: 720)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: settings.enabled) { _, enabled in if !enabled { overlay.clear() }; monitor.scan() }
+        .onChange(of: settings.displayID) { _, _ in overlay.reposition() }
+        .onChange(of: settings.characterSize) { _, _ in overlay.reposition() }
+    }
+
+    @ViewBuilder private var detailsPane: some View {
+        if isEditingNotificationApps {
+            NotificationAppSettings(filter: $settings.notificationAppFilter) {
+                isEditingNotificationApps = false
+            }
+        } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack {
@@ -65,6 +81,24 @@ struct SettingsView: View {
                         if let message = notificationTest.message { Text(message).font(.caption).foregroundStyle(.secondary) }
                     }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.teal.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+
+                    HStack {
+                        Text("通知を表示するアプリ").font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        Button {
+                            isEditingNotificationApps = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                if settings.notificationAppFilter.restrictsApps {
+                                    Text("\(settings.notificationAppFilter.selectedBundleIDs.count)件のアプリ")
+                                } else {
+                                    Text("すべてのアプリ")
+                                }
+                                Image(systemName: "chevron.right").font(.caption2)
+                            }
+                        }
+                        .accessibilityHint("通知を表示するアプリの設定を開きます")
+                    }
 
                     section("01", "キャラクター") {
                         HStack {
@@ -205,13 +239,8 @@ struct SettingsView: View {
                     Text("画面に出た通知バナーを読み取ります。標準バナーも表示されます。集中モードで抑制された通知や、非表示の本文は取得できません。OSの変更により読み取れない場合があります。")
                         .font(.system(size: 10)).foregroundStyle(.secondary).lineSpacing(3)
                 }.padding(28)
-            }.frame(width: 495)
+            }
         }
-        .frame(height: 720)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: settings.enabled) { _, enabled in if !enabled { overlay.clear() }; monitor.scan() }
-        .onChange(of: settings.displayID) { _, _ in overlay.reposition() }
-        .onChange(of: settings.characterSize) { _, _ in overlay.reposition() }
     }
 
     private func positionName(x: Double, y: Double) -> String {

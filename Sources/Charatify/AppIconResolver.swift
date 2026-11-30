@@ -9,7 +9,8 @@ final class AppIconResolver {
 
     private var installed: [AppCandidate] = []
     private var indexedAt: Date?
-    private var indexing: Task<[AppCandidate], Never>?
+    private var indexing: Task<Void, Never>?
+    private var runningCandidates: [pid_t: AppCandidate] = [:]
     private var cache: [String: AppCandidate?] = [:]
     private var icons: [String: NSImage] = [:]
 
@@ -52,23 +53,44 @@ final class AppIconResolver {
     /// Warm the index at launch so the first notification does not wait on disk.
     func prepare() { Task { await reindex() } }
 
+    func notificationCandidates(refreshInstalled: Bool = false) async -> [AppCandidate] {
+        if refreshInstalled || (indexedAt.map { Date().timeIntervalSince($0) > 300 } ?? true) {
+            await reindex()
+        }
+        return running() + installed
+    }
+
     private func reindex() async {
-        if let indexing { _ = await indexing.value; return }
-        let task = Task.detached(priority: .utility) { Self.scanInstalled() }
+        if let indexing { await indexing.value; return }
+        let task = Task {
+            let scan = Task.detached(priority: .utility) { Self.scanInstalled() }
+            installed = await scan.value
+            indexedAt = Date()
+            runningCandidates.removeAll()
+            cache = cache.filter { $0.value != nil }
+            indexing = nil
+        }
         indexing = task
-        installed = await task.value
-        indexedAt = Date()
-        indexing = nil
-        cache = cache.filter { $0.value != nil }
+        await task.value
     }
 
     private func running() -> [AppCandidate] {
-        NSWorkspace.shared.runningApplications.compactMap { app in
-            guard let url = app.bundleURL, app.processIdentifier != getpid() else { return nil }
-            var names = [app.localizedName].compactMap { $0 }
-            names += Self.names(for: url)
-            return AppCandidate(path: url.path, bundleID: app.bundleIdentifier ?? "", names: names, isRunning: true)
+        var current: [pid_t: AppCandidate] = [:]
+        let apps = NSWorkspace.shared.runningApplications.compactMap { app -> AppCandidate? in
+            guard let url = app.bundleURL else { return nil }
+            let id = app.bundleIdentifier ?? ""
+            let candidate: AppCandidate
+            if let known = runningCandidates[app.processIdentifier], known.path == url.path, known.bundleID == id {
+                candidate = known
+            } else {
+                let names = [app.localizedName].compactMap { $0 } + Self.names(for: url)
+                candidate = AppCandidate(path: url.path, bundleID: id, names: names, isRunning: true)
+            }
+            current[app.processIdentifier] = candidate
+            return candidate
         }
+        runningCandidates = current
+        return apps
     }
 
     nonisolated private static func scanInstalled() -> [AppCandidate] {
@@ -102,7 +124,8 @@ final class AppIconResolver {
             }
             names += userLocalizedNames(bundle)
         }
-        return Array(Set(names.filter { !$0.isEmpty }))
+        var seen: Set<String> = []
+        return names.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     /// Banners use the *user's* language (e.g. 「メッセージ」), but this process may resolve

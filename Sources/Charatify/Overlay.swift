@@ -89,7 +89,8 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
     private var contentSize: CGSize?
     let settings: SettingsStore
     private var panel: NSPanel?
-    private var queue: [(notice: Notice, expressions: [CharacterExpression])] = []
+    private var shownBundleID: String?
+    private var queue: [(notice: Notice, bundleID: String?, expressions: [CharacterExpression])] = []
     /// Opens the notice's sender. Set by the app delegate; the overlay itself never touches AX.
     var onOpen: ((Notice) -> Void)?
     private var hideTask: DispatchWorkItem?
@@ -109,15 +110,23 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
         return max(88, min(BubbleMetrics.maxMessageHeight, screenHeight * 0.4 / settings.notificationScale - 110))
     }
 
-    func receive(_ notice: Notice, expressions: [CharacterExpression] = [.normal]) {
+    func receive(_ notice: Notice, bundleID: String?, expressions: [CharacterExpression]) {
         guard settings.enabled else { return }
         if positioning { return }
         if showing {
             // Keep a bounded queue in memory, with the newest messages retained.
             if queue.count >= 20 { queue.removeFirst() }
-            queue.append((notice, expressions))
+            queue.append((notice, bundleID, expressions))
             pendingCount = queue.count
-        } else { show(notice, expressions: expressions) }
+        } else { show(notice, bundleID: bundleID, expressions: expressions) }
+    }
+
+    func applyNotificationAppFilter(_ filter: NotificationAppFilter) {
+        queue.removeAll { !filter.allows(bundleID: $0.bundleID) }
+        pendingCount = queue.count
+        if let notice, notice.id != Self.previewID, !filter.allows(bundleID: shownBundleID) {
+            dismiss()
+        }
     }
 
     /// Previews and position checks are not real notifications and have nothing to open.
@@ -152,10 +161,11 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
         ))
     }
 
-    private func show(_ notice: Notice, expressions: [CharacterExpression] = [.normal]) {
+    private func show(_ notice: Notice, bundleID: String? = nil, expressions: [CharacterExpression] = [.normal]) {
         hideTask?.cancel()
         layoutBubble(for: notice)
         self.notice = notice
+        shownBundleID = bundleID
         self.expressions = expressions
         showCount += 1
         showing = true
@@ -239,13 +249,14 @@ final class OverlayController: NSObject, ObservableObject, NSWindowDelegate {
         else {
             let next = queue.removeFirst()
             pendingCount = queue.count
-            show(next.notice, expressions: next.expressions)
+            show(next.notice, bundleID: next.bundleID, expressions: next.expressions)
         }
     }
 
     func clear() {
         hideTask?.cancel(); hideTask = nil
         queue = []; pendingCount = 0
+        shownBundleID = nil
         panel?.orderOut(nil)
         notice = nil; expressions = [.normal]; showing = false; positioning = false; contentSize = nil
     }

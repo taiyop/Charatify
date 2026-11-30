@@ -24,16 +24,31 @@ public enum AppMatcher {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    public static func match(source: String, in candidates: [AppCandidate]) -> AppCandidate? {
+    public static func match(source: String, in candidates: [AppCandidate], preferRunning: Bool = true) -> AppCandidate? {
         let key = normalize(source)
         guard !key.isEmpty else { return nil }
         let hits = candidates.filter { $0.names.contains { normalize($0) == key } }
         // Running apps are the likeliest senders; only fall back to installed ones when none run.
-        for group in [hits.filter(\.isRunning), hits] where !group.isEmpty {
-            let ids = Set(group.map { $0.bundleID.isEmpty ? $0.path : $0.bundleID.lowercased() })
-            // Copies of the same app share an icon; different apps sharing a name do not.
-            return ids.count == 1 ? group[0] : nil
-        }
-        return nil
+        let running = preferRunning ? hits.filter(\.isRunning) : []
+        let group = running.isEmpty ? hits : running
+        let ids = Set(group.map { $0.bundleID.isEmpty ? $0.path : $0.bundleID.lowercased() })
+        // Copies of the same app share an identity; different apps sharing a name do not.
+        return ids.count == 1 ? group.first : nil
+    }
+}
+
+public struct NotificationAppFilter: Codable, Equatable {
+    public var restrictsApps: Bool
+    public var selectedBundleIDs: Set<String>
+
+    public init(restrictsApps: Bool = false, selectedBundleIDs: Set<String> = []) {
+        self.restrictsApps = restrictsApps
+        self.selectedBundleIDs = selectedBundleIDs
+    }
+
+    public func allows(bundleID: String?) -> Bool {
+        guard restrictsApps else { return true }
+        guard let bundleID, !bundleID.isEmpty else { return false }
+        return selectedBundleIDs.contains { $0.caseInsensitiveCompare(bundleID) == .orderedSame }
     }
 }

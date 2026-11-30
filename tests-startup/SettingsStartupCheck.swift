@@ -16,8 +16,10 @@ struct SettingsStartupCheck {
         let expectedDisplay = arguments[5]
         let isolatedHome = URL(fileURLWithPath: arguments[6]).resolvingSymlinksInPath()
         let expectedNotificationScale = Double(arguments[7])
-        let expectedMenuIcon = arguments.count > 8 ? arguments[8] : nil
-        let expectedDockIcon = arguments.count > 9 ? arguments[9] : nil
+        let expectedFilter = Set(arguments[8].split(separator: ",").map(String.init))
+        let expectedRestrictsApps = arguments[9] == "true"
+        let expectedMenuIcon = arguments.count > 10 ? arguments[10] : nil
+        let expectedDockIcon = arguments.count > 11 ? arguments[11] : nil
         precondition(FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath() == isolatedHome)
         precondition(Bundle.main.bundleIdentifier == bundleID)
         precondition(AppIdentity.current.bundleIdentifier == bundleID)
@@ -29,6 +31,8 @@ struct SettingsStartupCheck {
         precondition(settings.enabled == expectedEnabled, "Saved enabled setting was lost")
         precondition(settings.duration == expectedDuration, "Saved duration setting was lost")
         precondition(settings.displayID == expectedDisplay, "Saved display setting was lost")
+        precondition(settings.notificationAppFilter.restrictsApps == expectedRestrictsApps)
+        precondition(settings.notificationAppFilter.selectedBundleIDs == expectedFilter)
         if let expectedNotificationScale {
             precondition(settings.notificationScale == expectedNotificationScale, "Unexpected notification scale")
         }
